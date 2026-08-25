@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -59,12 +60,20 @@ class PolicyEngine:
         self.objects: dict[str, Any] = objects if isinstance(objects, dict) else {}
         self._channel_decrypt_cache: dict[int, dict[str, Any]] = {}
         self._inline_channel_secrets = self._collect_inline_rule_channel_secrets(self.rules)
+        self._match_counts: dict = {}
+        self._match_lock = threading.Lock()
 
     @classmethod
     def from_runtime_config(cls, runtime_config: Optional[dict]) -> "PolicyEngine":
         if not isinstance(runtime_config, dict):
             return cls()
         return cls(runtime_config.get("policy_engine", {}))
+
+    @property
+    def match_counts(self) -> dict:
+        """Per-rule match counts since this engine instance was created."""
+        with self._match_lock:
+            return dict(self._match_counts)
 
     def evaluate(self, packet, context: dict) -> PolicyDecision:
         if not self.enabled:
@@ -83,6 +92,8 @@ class PolicyEngine:
             rule_id = rule.get("id")
             rule_name = rule.get("name") or "unnamed"
             reason = f"Policy rule matched: id={rule_id}, name={rule_name}, action={action}"
+            with self._match_lock:
+                self._match_counts[rule_id] = self._match_counts.get(rule_id, 0) + 1
             return PolicyDecision(action=action, matched=True, rule_id=rule_id, reason=reason)
 
         return PolicyDecision(action=self.default_action, matched=False, reason="default_action")

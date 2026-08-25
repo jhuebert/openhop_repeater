@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import cherrypy
 import yaml
 
+from repeater.policy_engine import PolicyEngine
 from repeater.web.api_endpoints import APIEndpoints
 
 
@@ -38,6 +39,49 @@ def test_policy_get_returns_defaults_when_file_missing(tmp_path, monkeypatch):
     assert result["data"]["exists"] is False
     assert result["data"]["policy_engine"]["enabled"] is False
     assert result["data"]["policy_file"].endswith("policy.yaml")
+
+
+def test_policy_get_includes_live_match_counts(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text("repeater: {node_name: test}\n", encoding="utf-8")
+
+    engine = PolicyEngine(
+        {
+            "enabled": True,
+            "default_action": "allow",
+            "rules": [
+                {
+                    "id": 10,
+                    "enabled": True,
+                    "if": {"all": [{"field": "hop_count", "op": "greater_than", "value": 2}]},
+                    "then": {"action": "drop"},
+                }
+            ],
+        }
+    )
+
+    class _Pkt:
+        payload = b""
+        transport_codes = [0, 0]
+
+        def get_payload_type(self):
+            return None
+
+        def get_path_hashes_hex(self):
+            return []
+
+    engine.evaluate(_Pkt(), {"hop_count": 3})
+    engine.evaluate(_Pkt(), {"hop_count": 3})
+
+    repeater_handler = SimpleNamespace(policy_engine=engine)
+    daemon = SimpleNamespace(repeater_handler=repeater_handler)
+    api = _make_api(config={}, config_path=str(cfg_path), daemon=daemon)
+
+    _set_request(monkeypatch, method="GET")
+    result = api.policy()
+
+    assert result["success"] is True
+    assert result["data"]["match_counts"] == {10: 2}
 
 
 def test_policy_post_saves_file_and_applies_runtime(tmp_path, monkeypatch):

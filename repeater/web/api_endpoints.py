@@ -920,6 +920,16 @@ class APIEndpoints:
         except Exception as e:
             logger.warning(f"Failed to apply runtime policy engine update: {e}")
 
+    def _policy_match_counts(self) -> dict:
+        """Per-rule match counts from the live policy engine (in-memory)."""
+        repeater_handler = getattr(self.daemon_instance, "repeater_handler", None)
+        if not repeater_handler:
+            return {}
+        policy_engine = getattr(repeater_handler, "policy_engine", None)
+        if not isinstance(policy_engine, PolicyEngine):
+            return {}
+        return policy_engine.match_counts
+
     @cherrypy.expose
     @cherrypy.tools.json_out()
     @cherrypy.tools.json_in()
@@ -945,6 +955,7 @@ class APIEndpoints:
                     "exists": exists,
                     "policy_engine": normalized,
                     "groups": doc.get("groups", self._default_policy_document().get("groups", {})),
+                    "match_counts": self._policy_match_counts(),
                 }
             )
 

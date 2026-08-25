@@ -2108,6 +2108,11 @@ paths:
                         type: object
                       groups:
                         type: object
+                      match_counts:
+                        type: object
+                        description: Per-rule match counts since the policy engine was last loaded (rule id -> count)
+                        additionalProperties:
+                          type: integer
     post:
       tags: [Network Policy]
       summary: Update policy document

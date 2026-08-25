@@ -68,6 +68,36 @@ def test_policy_engine_first_match_wins_drop():
     assert decision.rule_id == 10
 
 
+def test_policy_engine_tracks_match_counts_per_rule():
+    engine = PolicyEngine(
+        {
+            "enabled": True,
+            "default_action": "allow",
+            "rules": [
+                {
+                    "id": 10,
+                    "enabled": True,
+                    "if": {"all": [{"field": "hop_count", "op": "greater_than", "value": 2}]},
+                    "then": {"action": "drop"},
+                },
+                {
+                    "id": 20,
+                    "enabled": True,
+                    "if": {"all": [{"field": "hop_count", "op": "greater_than", "value": 1}]},
+                    "then": {"action": "allow"},
+                },
+            ],
+        }
+    )
+    pkt = _DummyPacket()
+
+    assert engine.evaluate(pkt, {"hop_count": 3}).rule_id == 10
+    assert engine.evaluate(pkt, {"hop_count": 2}).rule_id == 20
+    assert engine.evaluate(pkt, {"hop_count": 5}).rule_id == 10
+
+    assert engine.match_counts == {10: 2, 20: 1}
+
+
 def test_policy_engine_default_action_applies_when_no_match():
     engine = PolicyEngine(
         {
